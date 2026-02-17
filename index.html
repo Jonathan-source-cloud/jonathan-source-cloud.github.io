@@ -511,6 +511,7 @@
         // ==================== INITIALIZATION ====================
         async function initApp() {
             await loadData();
+            checkOAuthCallback(); // Handle Gmail redirect if returning from OAuth
             checkEmailConnection();
             renderDashboard();
             renderEmailViews();
@@ -586,49 +587,34 @@
         const GMAIL_CLIENT_ID = '96345626591-c0h54kk46sarev8222d2f7l06t6cgg1k.apps.googleusercontent.com';
         const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
         
+        // Called on page load — checks if Google just redirected back with a token
+        function checkOAuthCallback() {
+            const hash = window.location.hash;
+            if (hash && hash.includes('access_token=')) {
+                const params = new URLSearchParams(hash.substring(1));
+                const accessToken = params.get('access_token');
+                if (accessToken) {
+                    // Clean token from address bar
+                    history.replaceState(null, '', window.location.pathname);
+                    // Process token
+                    handleGmailToken(accessToken);
+                }
+            }
+        }
+        
         async function connectEmail() {
-            // Start real Gmail OAuth flow
-            const redirectUri = window.location.origin + window.location.pathname;
+            // Use exact origin — must match Google Cloud Console exactly
+            const redirectUri = window.location.origin;
             
             const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' +
                 'client_id=' + encodeURIComponent(GMAIL_CLIENT_ID) +
                 '&redirect_uri=' + encodeURIComponent(redirectUri) +
                 '&response_type=token' +
                 '&scope=' + encodeURIComponent(GMAIL_SCOPE) +
-                '&include_granted_scopes=true' +
                 '&prompt=consent';
             
-            // Open OAuth popup
-            const popup = window.open(authUrl, 'gmail-oauth', 
-                'width=500,height=600,scrollbars=yes,resizable=yes');
-            
-            // Check for token in popup URL
-            const checkPopup = setInterval(() => {
-                try {
-                    if (!popup || popup.closed) {
-                        clearInterval(checkPopup);
-                        return;
-                    }
-                    
-                    const popupUrl = popup.location.href;
-                    
-                    if (popupUrl.includes('access_token=')) {
-                        clearInterval(checkPopup);
-                        popup.close();
-                        
-                        // Extract token from URL fragment
-                        const hash = popupUrl.split('#')[1];
-                        const params = new URLSearchParams(hash);
-                        const accessToken = params.get('access_token');
-                        
-                        if (accessToken) {
-                            handleGmailToken(accessToken);
-                        }
-                    }
-                } catch (e) {
-                    // Cross-origin — popup not on same origin yet, keep waiting
-                }
-            }, 500);
+            // Redirect entire page to Google (most reliable method)
+            window.location.href = authUrl;
         }
         
         async function handleGmailToken(accessToken) {
