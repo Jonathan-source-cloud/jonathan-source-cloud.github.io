@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ProFlow - Intelligent Productivity App</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://accounts.google.com/gsi/client" async></script>
     <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Crimson+Pro:wght@300;400;600&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -511,7 +512,8 @@
         // ==================== INITIALIZATION ====================
         async function initApp() {
             await loadData();
-            checkOAuthCallback(); // Handle Gmail redirect if returning from OAuth
+            initGoogleAuth(); // Initialize Google Identity Services
+            checkOAuthCallback();
             checkEmailConnection();
             renderDashboard();
             renderEmailViews();
@@ -586,35 +588,39 @@
         // ==================== EMAIL CONNECTION ====================
         const GMAIL_CLIENT_ID = '96345626591-c0h54kk46sarev8222d2f7l06t6cgg1k.apps.googleusercontent.com';
         const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+        let gisTokenClient = null;
         
-        // Called on page load — checks if Google just redirected back with a token
         function checkOAuthCallback() {
-            const hash = window.location.hash;
-            if (hash && hash.includes('access_token=')) {
-                const params = new URLSearchParams(hash.substring(1));
-                const accessToken = params.get('access_token');
-                if (accessToken) {
-                    // Clean token from address bar
-                    history.replaceState(null, '', window.location.pathname);
-                    // Process token
-                    handleGmailToken(accessToken);
-                }
+            // Not needed with GIS Token Client — kept for compatibility
+        }
+        
+        function initGoogleAuth() {
+            // Wait for GIS library to load, then initialize
+            if (typeof google === 'undefined') {
+                setTimeout(initGoogleAuth, 300);
+                return;
             }
+            
+            gisTokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: GMAIL_CLIENT_ID,
+                scope: GMAIL_SCOPE,
+                callback: async (tokenResponse) => {
+                    if (tokenResponse.error) {
+                        alert('Error connecting Gmail: ' + tokenResponse.error);
+                        return;
+                    }
+                    await handleGmailToken(tokenResponse.access_token);
+                }
+            });
         }
         
         async function connectEmail() {
-            // Use exact origin — must match Google Cloud Console exactly
-            const redirectUri = window.location.origin;
-            
-            const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' +
-                'client_id=' + encodeURIComponent(GMAIL_CLIENT_ID) +
-                '&redirect_uri=' + encodeURIComponent(redirectUri) +
-                '&response_type=token' +
-                '&scope=' + encodeURIComponent(GMAIL_SCOPE) +
-                '&prompt=consent';
-            
-            // Redirect entire page to Google (most reliable method)
-            window.location.href = authUrl;
+            if (!gisTokenClient) {
+                alert('Google Sign-In is still loading. Please wait a moment and try again.');
+                return;
+            }
+            // This opens Google's official login popup — no redirect URI needed
+            gisTokenClient.requestAccessToken();
         }
         
         async function handleGmailToken(accessToken) {
@@ -1083,30 +1089,38 @@ This is a demo - use "Add Demo Account" to test the multi-account feature!`);
         async function syncEmailAccount(index) {
             const account = connectedEmailAccounts[index];
             
-            if (!account.connected || !account.accessToken) {
-                // Re-authenticate
-                alert('Session expired. Please reconnect this account.');
-                connectEmail();
+            if (!gisTokenClient) {
+                alert('Google Sign-In is still loading. Please wait and try again.');
                 return;
             }
             
-            showLoadingMessage('Syncing ' + account.email + '...');
+            showLoadingMessage('Requesting access for ' + account.email + '...');
             
-            try {
-                await fetchGmailEmails(account.accessToken, account.email);
-                hideLoadingMessage();
-                renderDashboard();
-                renderEmailViews();
-                updateStats();
-                alert('✅ Synced ' + account.email + ' successfully!');
-            } catch (error) {
-                hideLoadingMessage();
-                // Token likely expired — ask to reconnect
-                account.connected = false;
-                await saveData();
-                renderEmailAccounts();
-                alert('Session expired for ' + account.email + '. Please click "Connect Email" to reconnect.');
-            }
+            // Request a fresh token via GIS
+            gisTokenClient.requestAccessToken({
+                hint: account.email, // Pre-fill the email in the Google login
+                callback: async (tokenResponse) => {
+                    if (tokenResponse.error) {
+                        hideLoadingMessage();
+                        alert('Could not sync: ' + tokenResponse.error);
+                        return;
+                    }
+                    try {
+                        await fetchGmailEmails(tokenResponse.access_token, account.email);
+                        account.accessToken = tokenResponse.access_token;
+                        account.connected = true;
+                        await saveData();
+                        hideLoadingMessage();
+                        renderDashboard();
+                        renderEmailViews();
+                        updateStats();
+                        alert('✅ Synced ' + account.email + ' successfully!');
+                    } catch (error) {
+                        hideLoadingMessage();
+                        alert('Sync failed: ' + error.message);
+                    }
+                }
+            });
         }
 
         // ==================== DASHBOARD ====================
