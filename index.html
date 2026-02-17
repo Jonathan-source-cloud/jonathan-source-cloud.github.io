@@ -20,6 +20,30 @@
             font-family: 'Crimson Pro', serif;
             background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
             color: var(--light);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding: 0.5rem;
+        }
+        
+        @media (min-width: 768px) {
+            body {
+                padding: 1.5rem;
+            }
+        }
+        
+        * {
+            box-sizing: border-box;
+        }
+        
+        .max-w-7xl {
+            max-width: 100%;
+            width: 100%;
+        }
+        
+        @media (min-width: 1280px) {
+            .max-w-7xl {
+                max-width: 80rem;
+            }
         }
         
         .font-mono {
@@ -200,44 +224,50 @@
 <body class="min-h-screen p-6">
     <div class="max-w-7xl mx-auto">
         <!-- Header -->
-        <header class="glass-effect rounded-2xl p-6 mb-6">
-            <div class="flex justify-between items-center">
-                <div>
-                    <h1 class="text-4xl font-bold mb-2 font-mono" style="color: var(--primary);">ProFlow</h1>
-                    <p class="text-gray-400">Intelligent Email & Task Management</p>
+        <header class="glass-effect rounded-2xl p-4 md:p-6 mb-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div class="w-full md:w-auto">
+                    <h1 class="text-3xl md:text-4xl font-bold mb-2 font-mono" style="color: var(--primary);">ProFlow</h1>
+                    <p class="text-gray-400 text-sm md:text-base">Intelligent Email & Task Management</p>
                 </div>
-                <div class="flex gap-4 items-center">
-                    <div id="emailConnectionStatus" class="connection-status status-disconnected">
+                <div class="flex flex-wrap gap-2 md:gap-4 items-center w-full md:w-auto">
+                    <div id="emailConnectionStatus" class="connection-status status-disconnected text-xs md:text-sm">
                         <span id="statusIndicator">●</span>
                         <span id="statusText">Not Connected</span>
                     </div>
-                    <button onclick="connectEmail()" class="btn-primary text-sm">
+                    <button onclick="connectEmail()" class="btn-primary text-xs md:text-sm whitespace-nowrap">
                         📧 Connect Email
                     </button>
+                    <button onclick="manualRefresh()" class="px-3 md:px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs md:text-sm font-mono whitespace-nowrap" title="Refresh emails">
+                        🔄 Refresh
+                    </button>
                     <div class="relative">
-                        <button onclick="showNotifications()" class="text-2xl">
+                        <button onclick="showNotifications()" class="text-xl md:text-2xl">
                             🔔
                         </button>
                         <span id="notificationBadge" class="notification-badge hidden">0</span>
                     </div>
                 </div>
             </div>
+            <div id="lastSyncTime" class="text-xs text-gray-500 mt-2 hidden"></div>
         </header>
 
         <!-- Tabs -->
-        <nav class="glass-effect rounded-2xl p-2 mb-6 flex gap-2">
-            <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-active flex-1 py-3 px-6 rounded-xl font-mono text-sm">
-                📊 DASHBOARD
-            </button>
-            <button onclick="switchTab('emails')" id="tab-emails" class="flex-1 py-3 px-6 rounded-xl font-mono text-sm hover:bg-white/5">
-                📧 E-MAILS
-            </button>
-            <button onclick="switchTab('tasks')" id="tab-tasks" class="flex-1 py-3 px-6 rounded-xl font-mono text-sm hover:bg-white/5">
-                ✅ AUFGABEN
-            </button>
-            <button onclick="switchTab('ideas')" id="tab-ideas" class="flex-1 py-3 px-6 rounded-xl font-mono text-sm hover:bg-white/5">
-                💡 IDEEN
-            </button>
+        <nav class="glass-effect rounded-2xl p-2 mb-6">
+            <div class="grid grid-cols-2 md:flex md:gap-2">
+                <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-active py-2 md:py-3 px-3 md:px-6 rounded-xl font-mono text-xs md:text-sm">
+                    📊 Dashboard
+                </button>
+                <button onclick="switchTab('emails')" id="tab-emails" class="py-2 md:py-3 px-3 md:px-6 rounded-xl font-mono text-xs md:text-sm hover:bg-white/5">
+                    📧 Emails
+                </button>
+                <button onclick="switchTab('tasks')" id="tab-tasks" class="py-2 md:py-3 px-3 md:px-6 rounded-xl font-mono text-xs md:text-sm hover:bg-white/5">
+                    ✅ Tasks
+                </button>
+                <button onclick="switchTab('ideas')" id="tab-ideas" class="py-2 md:py-3 px-3 md:px-6 rounded-xl font-mono text-xs md:text-sm hover:bg-white/5">
+                    💡 Ideas
+                </button>
+            </div>
         </nav>
 
         <!-- Dashboard Tab -->
@@ -523,6 +553,7 @@
             updateStats();
             checkOpportunities();
             startReminderSystem();
+            startAutoRefresh(); // Start auto-refresh system
         }
 
         // ==================== STORAGE FUNCTIONS ====================
@@ -614,6 +645,73 @@
             });
         }
         
+        // ==================== AUTO-REFRESH SYSTEM ====================
+        let autoRefreshInterval = null;
+        const AUTO_REFRESH_MINUTES = 15; // Refresh every 15 minutes
+        
+        function startAutoRefresh() {
+            // Clear existing interval
+            if (autoRefreshInterval) {
+                clearInterval(autoRefreshInterval);
+            }
+            
+            // Auto-refresh every X minutes
+            autoRefreshInterval = setInterval(async () => {
+                if (connectedEmailAccounts.length > 0 && emailConnected) {
+                    console.log('Auto-refreshing emails...');
+                    await refreshAllAccounts();
+                }
+            }, AUTO_REFRESH_MINUTES * 60 * 1000);
+        }
+        
+        async function refreshAllAccounts() {
+            for (let i = 0; i < connectedEmailAccounts.length; i++) {
+                const account = connectedEmailAccounts[i];
+                if (account.connected && account.accessToken) {
+                    try {
+                        await fetchGmailEmails(account.accessToken, account.email);
+                    } catch (error) {
+                        console.error('Auto-refresh failed for ' + account.email, error);
+                        // Token might be expired — don't alert user during auto-refresh
+                        account.connected = false;
+                    }
+                }
+            }
+            await saveData();
+            renderDashboard();
+            renderEmailViews();
+            updateStats();
+            updateLastSyncTime();
+        }
+        
+        async function manualRefresh() {
+            if (connectedEmailAccounts.length === 0) {
+                alert('Please connect an email account first!');
+                return;
+            }
+            
+            const button = event.target;
+            button.disabled = true;
+            button.textContent = '🔄 Refreshing...';
+            
+            try {
+                await refreshAllAccounts();
+                alert('✅ Emails refreshed successfully!');
+            } catch (error) {
+                alert('Error refreshing: ' + error.message);
+            } finally {
+                button.disabled = false;
+                button.textContent = '🔄 Refresh';
+            }
+        }
+        
+        function updateLastSyncTime() {
+            const lastSync = document.getElementById('lastSyncTime');
+            const now = new Date();
+            lastSync.textContent = 'Last synced: ' + now.toLocaleTimeString('en-US');
+            lastSync.classList.remove('hidden');
+        }
+        
         async function connectEmail() {
             if (!gisTokenClient) {
                 alert('Google Sign-In is still loading. Please wait a moment and try again.');
@@ -621,6 +719,111 @@
             }
             // This opens Google's official login popup — no redirect URI needed
             gisTokenClient.requestAccessToken();
+        }
+        
+        // ==================== AUTO-REFRESH SYSTEM ====================
+        let autoRefreshInterval = null;
+        let lastSyncTimestamp = null;
+        
+        function startAutoRefresh() {
+            // Auto-refresh every 5 minutes if accounts are connected
+            if (connectedEmailAccounts.length > 0) {
+                if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+                
+                autoRefreshInterval = setInterval(async () => {
+                    await refreshAllEmails(true); // true = silent refresh
+                }, 5 * 60 * 1000); // 5 minutes
+                
+                updateLastSyncDisplay();
+            }
+        }
+        
+        function stopAutoRefresh() {
+            if (autoRefreshInterval) {
+                clearInterval(autoRefreshInterval);
+                autoRefreshInterval = null;
+            }
+        }
+        
+        function updateLastSyncDisplay() {
+            const display = document.getElementById('lastSyncTime');
+            if (lastSyncTimestamp && connectedEmailAccounts.length > 0) {
+                const time = new Date(lastSyncTimestamp).toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit' 
+                });
+                display.textContent = `Last synced: ${time} • Auto-refresh: Every 5 minutes`;
+                display.classList.remove('hidden');
+            } else {
+                display.classList.add('hidden');
+            }
+        }
+        
+        async function manualRefresh() {
+            await refreshAllEmails(false); // false = show loading
+        }
+        
+        async function refreshAllEmails(silent = false) {
+            if (connectedEmailAccounts.length === 0) {
+                if (!silent) alert('No email accounts connected. Please connect an account first.');
+                return;
+            }
+            
+            if (!silent) showLoadingMessage('Refreshing emails from all accounts...');
+            
+            let successCount = 0;
+            let failCount = 0;
+            
+            for (const account of connectedEmailAccounts) {
+                if (!gisTokenClient) continue;
+                
+                try {
+                    // Request fresh token for this account
+                    await new Promise((resolve, reject) => {
+                        gisTokenClient.requestAccessToken({
+                            hint: account.email,
+                            callback: async (tokenResponse) => {
+                                if (tokenResponse.error) {
+                                    reject(new Error(tokenResponse.error));
+                                    return;
+                                }
+                                try {
+                                    await fetchGmailEmails(tokenResponse.access_token, account.email);
+                                    account.accessToken = tokenResponse.access_token;
+                                    account.connected = true;
+                                    successCount++;
+                                    resolve();
+                                } catch (err) {
+                                    failCount++;
+                                    reject(err);
+                                }
+                            }
+                        });
+                    });
+                } catch (error) {
+                    console.error(`Failed to sync ${account.email}:`, error);
+                    failCount++;
+                }
+            }
+            
+            await saveData();
+            lastSyncTimestamp = Date.now();
+            updateLastSyncDisplay();
+            
+            if (!silent) hideLoadingMessage();
+            
+            renderDashboard();
+            renderEmailViews();
+            updateStats();
+            checkOpportunities();
+            
+            if (!silent) {
+                if (successCount > 0) {
+                    alert(`✅ Refreshed ${successCount} account(s)${failCount > 0 ? `. ${failCount} failed - they may need to be reconnected.` : '!'}`);
+                } else {
+                    alert('❌ Could not refresh any accounts. Try reconnecting them.');
+                }
+            }
         }
         
         async function handleGmailToken(accessToken) {
@@ -664,8 +867,12 @@
                 renderEmailViews();
                 checkOpportunities();
                 updateStats();
+                updateLastSyncTime();
                 
-                alert('✅ Successfully connected ' + userEmail + '!\n\nYour emails have been loaded.');
+                lastSyncTimestamp = Date.now();
+                startAutoRefresh();
+                
+                alert('✅ Successfully connected ' + userEmail + '!\n\nYour emails have been loaded.\nAuto-refresh enabled (every 5 minutes).');
                 
             } catch (error) {
                 hideLoadingMessage();
